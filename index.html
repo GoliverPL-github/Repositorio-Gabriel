@@ -2345,13 +2345,14 @@
       renderAll();
     });
 
-    const GOOGLE_SHEETS_URL = "https://script.google.com/macros/s/AKfycbzA8XbShc8nlYpcTWfwR6Oh-HyKRLQ56l8ECcv0IuNInuOpTBM33GuzLldLTMoSsJ1oQw/exec";
+   const GOOGLE_SHEETS_URL = "https://script.google.com/macros/s/AKfycbzA8XbShc8nlYpcTWfwR6Oh-HyKRLQ56l8ECcv0IuNInuOpTBM33GuzLldLTMoSsJ1oQw/exec";
 
 async function enviarParaPlanilha(payload) {
+  if (!GOOGLE_SHEETS_URL || GOOGLE_SHEETS_URL.includes("COLE_SUA_URL")) return;
   try {
     await fetch(GOOGLE_SHEETS_URL, {
       method: "POST",
-      mode: "no-cors", // evita erro de CORS no Safari/Chrome com Apps Script
+      mode: "no-cors",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload)
     });
@@ -2359,6 +2360,104 @@ async function enviarParaPlanilha(payload) {
     console.error("Erro ao sincronizar com a planilha:", err);
   }
 }
+
+function syncMealToSheet(mealId) {
+  const day = getDayData(currentDate);
+  const plan = MEALS_PLAN.find(m => m.id === mealId);
+  const rec = day.meals[mealId];
+  if (!plan || !rec || !rec.status) return;
+  const labelStatus = rec.status === "eaten" ? "Comi" : (rec.status === "partial" ? "Parcial/Troca" : "Não comi");
+  enviarParaPlanilha({
+    tipo: "refeicao",
+    data: currentDate,
+    horario: plan.time,
+    refeicao: plan.title,
+    status: labelStatus,
+    descricao: rec.foodText || "",
+    comentario: rec.comment || "",
+    agua: day.water || 0,
+    creatina: !!day.creatine
+  });
+}
+
+function syncWorkoutToSheet() {
+  const day = getDayData(currentDate);
+  const w = day.workout;
+  if (w.type === "gym") {
+    const sessKey = w.gymSession || "A";
+    const list = GYM_SESSIONS[sessKey]?.exercises || [];
+    list.forEach(ex => {
+      const log = w.exercises[ex.id];
+      if (!log || (!log.weight && !log.reps)) return;
+      enviarParaPlanilha({
+        tipo: "treino",
+        data: currentDate,
+        divisao: `Treino ${sessKey}`,
+        exercicio: ex.name,
+        series_reps_alvo: ex.sets,
+        carga_kg: log.weight || "",
+        reps_feitas: log.reps || "",
+        rir: log.rir || "",
+        duracao_min: w.duration || "",
+        observacoes: log.note || w.notes || ""
+      });
+    });
+  } else if (w.type === "cross" && (w.completed || w.wod || w.duration)) {
+    enviarParaPlanilha({
+      tipo: "treino",
+      data: currentDate,
+      divisao: "Cross / WOD",
+      exercicio: w.wod || "WOD do dia",
+      series_reps_alvo: w.rpe ? `RPE ${w.rpe}` : "",
+      carga_kg: "",
+      reps_feitas: "",
+      rir: "",
+      duracao_min: w.duration || "",
+      observacoes: w.notes || ""
+    });
+  }
+}
+
+function syncMetricsToSheet() {
+  const day = getDayData(currentDate);
+  const m = day.metrics;
+  if (!m.weight && !m.waist && !m.energy) return;
+  enviarParaPlanilha({
+    tipo: "medida",
+    data: currentDate,
+    peso_kg: m.weight || "",
+    cintura_cm: m.waist || "",
+    sono_qualidade: m.energy ? `Energia ${m.energy}/5` : "",
+    observacoes: ""
+  });
+}
+
+// Gancho automático ao marcar status de refeição
+const _origSetMealStatus = setMealStatus;
+setMealStatus = function(mealId, status) {
+  _origSetMealStatus(mealId, status);
+  syncMealToSheet(mealId);
+};
+
+// Gancho automático ao marcar item postural
+const _origTogglePosturalItem = togglePosturalItem;
+togglePosturalItem = function(itemId) {
+  _origTogglePosturalItem(itemId);
+  const day = getDayData(currentDate);
+  let catLabel = "Protocolo Postural", titleLabel = itemId;
+  for (const g of POSTURAL_PROTOCOL) {
+    const found = g.items.find(i => i.id === itemId);
+    if (found) { catLabel = g.category; titleLabel = found.title; break; }
+  }
+  enviarParaPlanilha({
+    tipo: "postural",
+    data: currentDate,
+    categoria: catLabel,
+    exercicio_protocolo: titleLabel,
+    feito: !!day.postural.checked[itemId],
+    observacoes: day.postural.pain !== "" ? `Dor: ${day.postural.pain}/10` : ""
+  });
+};
   </script>
 </body>
 </html>
