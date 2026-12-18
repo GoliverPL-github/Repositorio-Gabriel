@@ -2344,6 +2344,21 @@
       loadState();
       renderAll();
     });
+
+    const GOOGLE_SHEETS_URL = "https://script.google.com/macros/s/AKfycbzA8XbShc8nlYpcTWfwR6Oh-HyKRLQ56l8ECcv0IuNInuOpTBM33GuzLldLTMoSsJ1oQw/exec";
+
+async function enviarParaPlanilha(payload) {
+  try {
+    await fetch(GOOGLE_SHEETS_URL, {
+      method: "POST",
+      mode: "no-cors", // evita erro de CORS no Safari/Chrome com Apps Script
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    });
+  } catch (err) {
+    console.error("Erro ao sincronizar com a planilha:", err);
+  }
+}
   </script>
 </body>
 </html>
